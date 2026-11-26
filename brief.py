@@ -19,6 +19,7 @@ import argparse
 import json
 import re
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -207,14 +208,24 @@ def push_to_wechat(title, markdown, channel=None, dry_run=False):
         print(f"[错误] 未知的推送渠道: {channel}")
         return False
 
-    try:
-        resp = requests.post(url, data=payload, timeout=30)
-        result = resp.json()
-        print(f"[推送结果] {result}")
-        return result.get("code") in (0, 200) or result.get("success") is True
-    except Exception as e:
-        print(f"[错误] 推送失败: {e}")
-        return False
+    # 推送失败时重试，应对推送服务偶发的 500 / 网络抖动
+    for attempt in range(1, 4):
+        try:
+            resp = requests.post(url, data=payload, timeout=30)
+            result = resp.json()
+            ok = result.get("code") in (0, 200) or result.get("success") is True
+            print(f"[推送结果] 第 {attempt} 次: {result}")
+            if ok:
+                return True
+            if attempt < 3:
+                print(f"  推送未成功，{5 * attempt} 秒后重试...")
+                time.sleep(5 * attempt)
+        except Exception as e:
+            print(f"[错误] 第 {attempt} 次推送失败: {e}")
+            if attempt < 3:
+                time.sleep(5 * attempt)
+    print("[错误] 推送 3 次均失败")
+    return False
 
 
 def fetch_raw():
