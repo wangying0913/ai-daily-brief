@@ -1,0 +1,44 @@
+name: AI Daily Brief
+
+# 每天北京时间 09:00 推送（UTC 01:00）
+on:
+  schedule:
+    - cron: '0 1 * * *'
+  workflow_dispatch:  # 允许手动点击运行，方便测试
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 安装依赖
+        run: pip install -r requirements.txt
+
+      # 云端没有 .env 文件，用仓库 Secrets 注入密钥
+      # 需配置：ZHIPU_API_KEY / PUSH_CHANNEL / SERVERCHAN_KEY（或 PUSHPLUS_TOKEN）
+      - name: 抓取 → AI 翻译总结 → 推送微信（一键全流程）
+        env:
+          ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
+          ZHIPU_MODEL: ${{ secrets.ZHIPU_MODEL || 'glm-4-flash' }}
+          PUSH_CHANNEL: ${{ secrets.PUSH_CHANNEL || 'serverchan' }}
+          SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+        run: python brief.py --all
+
+      - name: 上传简报存档
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: brief-${{ github.run_number }}
+          path: |
+            output/*.md
+            output/raw-*.json
+          if-no-files-found: warn
